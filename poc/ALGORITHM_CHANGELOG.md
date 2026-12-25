@@ -300,6 +300,35 @@ plus large).
 
 ---
 
+## v6 - Inliers comptés en points distincts
+
+**Date**: 2026-12-25
+
+**Contexte**: plusieurs points de la requête peuvent correspondre au même point du
+candidat. RANSAC trouve alors une homographie qui écrase l'image sur quelques points,
+et chaque doublon comptait comme un inlier : des individus différents atteignaient
+25 inliers sur 4 points réels, donc passaient le plancher de 12.
+
+**Changement** (`verifier.py`): `inliers` compte les emplacements distincts (au pixel
+près), côté requête et côté candidat, et garde le plus petit des deux. Le ratio et
+`strip_inliers` suivent la même règle. Seuils et contrat d'API inchangés.
+
+**Mesures** (OpenCV 4.9.0, chaîne de Pan, avant → après) :
+
+| | avant | après |
+|---|---|---|
+| Schulte 2024, 370 photos : recherches acceptées à tort | 282 | 1 |
+| Schulte 2024 : vraies recherches acceptées (sur 102) | 30 | 26 |
+| Schulte 2024 : bon animal en tête, score (sur 65) | 27 | 39 |
+| Schulte 2024 : bon animal en tête, corps redressé (sur 65) | 48 | 57 |
+| docs/images : copies d'une même photo reconnues (sur 82) | 80 | 77 |
+| 2 individus revus confirmés : recherches acceptées (sur 8) | 4 | 4 |
+
+Les identités Schulte 2024 ont été établies à l'œil par Claude et ne sont pas validées.
+Une marge étroite demeure : une paire confirmée est acceptée à 12 points, juste au seuil.
+
+---
+
 ## POC - Approche IBEIS / HotSpotter (2026-12-25, non intégré)
 
 **Script** : `poc/ibeis_hotspotter.py`. Idée testée : LNBNN (chaque point vote contre
@@ -344,7 +373,8 @@ ici : les taux ci-dessous sont donc optimistes pour toutes les méthodes.
 
 K=12 a été essayé sur ces mêmes photos : son avantage sur K=4 reste à confirmer.
 
-**Défaut trouvé dans le vérificateur actuel.** `is_same` relie 249 paires jugées
+**Défaut trouvé dans le vérificateur v5, corrigé en v6** (les lignes « Actuel » de cette section
+sont mesurées avant v6 ; avec v6, le corps redressé place le bon animal en tête 57 fois sur 65). `is_same` relie 249 paires jugées
 différentes, et 77 photos sur 375 ont au moins une fausse correspondance. Dans 207 cas,
 les inliers tombent sur 4 points distincts seulement : l'homographie écrase
 l'image sur quelques points, et chaque doublon est compté. Reproduit avec OpenCV 4.9.0 et
@@ -356,7 +386,7 @@ passent de 35 à 28 sur 102.
 
 ## Statut actuel
 
-- **Algorithme en production**: v5 (SIFT + RANSAC, medium 0.06 + plancher d'inliers ≥ 12)
+- **Algorithme**: v6 (SIFT + RANSAC, medium 0.06 + plancher de 12 inliers distincts)
 - **Performance jeu propre (14 individus)**: top-1 ~97 %, AUC 0.914, 0 faux positif @ inliers ≥ 12
 - **Performance terrain (corpus, 5 individus)**: identification e2e 77 %, 0 faux positif
 - **Benchmark des alternatives**: `./venv/bin/python poc/benchmark_methods.py`

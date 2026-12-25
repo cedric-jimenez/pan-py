@@ -88,6 +88,19 @@ def extract_sift_features(image: Image.Image, sift: Any) -> SiftFeatures:
     return pts, descriptors
 
 
+def _count_distinct(src: np.ndarray, dst: np.ndarray) -> int:
+    """Number of distinct point pairs among RANSAC inliers.
+
+    Several query keypoints can match the same candidate keypoint. A homography
+    that squashes the whole image onto a few points then counts every duplicate as
+    an inlier: different individuals reached 25 "inliers" on only 4 real points.
+    Count each location once (to the pixel) on both sides, and keep the smaller.
+    """
+    distinct_src = len(np.unique(src.round(), axis=0))
+    distinct_dst = len(np.unique(dst.round(), axis=0))
+    return min(distinct_src, distinct_dst)
+
+
 class _VerifyResult(TypedDict):
     candidate_index: int
     is_same: bool
@@ -169,7 +182,8 @@ class SalamanderVerifier:
     def _match_score(self, a: SiftFeatures, b: SiftFeatures) -> tuple[float, int, int]:
         """Score a pair via Lowe-ratio matching + RANSAC geometric verification.
 
-        Returns (inlier_ratio, n_good_matches, n_inliers).
+        Returns (inlier_ratio, n_good_matches, n_inliers), where n_inliers counts
+        distinct points only (see _count_distinct).
         """
         pts_a, des_a = a
         pts_b, des_b = b
@@ -196,7 +210,8 @@ class SalamanderVerifier:
         if mask is None:
             return 0.0, len(good), 0
 
-        inliers = int(mask.sum())
+        kept = mask.ravel().astype(bool)
+        inliers = _count_distinct(src[kept], dst[kept])
         denom = min(len(pts_a), len(pts_b))
         score = inliers / denom if denom else 0.0
         return score, len(good), inliers
