@@ -326,8 +326,31 @@ sans géométrie aussi ; c'est la combinaison qui aide.
 Le score LNBNN dépend du catalogue, donc un seuil fixe serait à recalibrer quand il
 grandit. Recherche exacte : environ 3,7 s pour 1 200 photos sur un cœur.
 
-**Suite** : mesurer sur les 377 photos d'adultes de Schulte et al. 2024
-(https://doi.org/10.6084/m9.figshare.24998690.v1) avant toute intégration.
+### Test sur les photos publiques de Schulte et al. 2024
+
+375 photos d'adultes détourées par notre modèle (https://doi.org/10.6084/m9.figshare.24998690.v1).
+**Les identités ne sont pas publiées avec les photos** : elles ont été établies à l'œil par
+Claude parmi les paires proposées par toutes les méthodes (27 animaux, 65 photos, 51 paires),
+et ne sont pas validées par un humain. L'article annonce 66 recaptures, 38 sont retrouvées
+ici : les taux ci-dessous sont donc optimistes pour toutes les méthodes.
+
+| Méthode | Bon animal au 1er rang (65 photos) | Recherches vraies au-dessus de tous les faux (102) |
+|---|---|---|
+| Actuel, nombre d'inliers | 35 | 3 |
+| Actuel, points distincts seulement | 48 | 28 |
+| Actuel, corps redressé | 46 | 8 |
+| LNBNN, corps redressé, K=4 (défaut IBEIS) | 59 | 60 |
+| LNBNN, corps redressé, K=12 | 62 | 64 |
+
+K=12 a été essayé sur ces mêmes photos : son avantage sur K=4 reste à confirmer.
+
+**Défaut trouvé dans le vérificateur actuel.** `is_same` relie 249 paires jugées
+différentes, et 77 photos sur 375 ont au moins une fausse correspondance. Dans 207 cas,
+les inliers tombent sur 4 points distincts seulement : l'homographie écrase
+l'image sur quelques points, et chaque doublon est compté. Reproduit avec OpenCV 4.9.0 et
+la compression JPEG de Pan (282 paires, 74 photos sur 370).
+Exiger 12 points *distincts* supprime ces 249 erreurs ; les recherches vraies acceptées
+passent de 35 à 28 sur 102.
 
 ---
 
