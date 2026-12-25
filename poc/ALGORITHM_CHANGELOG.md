@@ -329,6 +329,61 @@ Une marge étroite demeure : une paire confirmée est acceptée à 12 points, ju
 
 ---
 
+## POC - Approche IBEIS / HotSpotter (2026-12-25, non intégré)
+
+**Script** : `poc/ibeis_hotspotter.py`. Idée testée : LNBNN (chaque point vote contre
+tout le catalogue, les motifs banals pèsent peu) + vérification spatiale tolérante
+(10 % de la diagonale au lieu d'environ 2 %).
+
+**Données** : 2 animaux revus (3 et 2 photos, 4 paires testées dans les deux sens, soit
+8 recherches) face aux 16 animaux de `docs/images`, 4 tirages de catalogue.
+
+| Méthode | Bon animal au 1er rang | Au-dessus de tous les faux |
+|---|---|---|
+| Actuel, nombre d'inliers | 7/8 | 3 à 4/8 |
+| Actuel, corps redressé | 8/8 | 6 à 8/8 |
+| LNBNN + géométrie, photo | 8/8 | 6 à 8/8 |
+| **LNBNN + géométrie, corps redressé** | **8/8** | **8/8** (vrai min 3,70, faux max 2,95) |
+| Détecteur d'IBEIS (Hessian-Affine), corps redressé, 3 tirages | 6 à 7/8 | 6/8 |
+| Détecteur d'IBEIS, photo, 3 tirages | 2 à 3/8 | 1 à 2/8 |
+
+« Au-dessus de tous les faux » utilise un seuil lu sur les mêmes données : c'est
+optimiste. Ablations (photo) : l'algorithme actuel en 700 px fait moins bien, LNBNN
+sans géométrie aussi ; c'est la combinaison qui aide.
+
+**Limites** : 2 animaux et 21 photos ne permettent ni de fixer un seuil, ni de conclure.
+Le score LNBNN dépend du catalogue, donc un seuil fixe serait à recalibrer quand il
+grandit. Recherche exacte : environ 3,7 s pour 1 200 photos sur un cœur.
+
+### Test sur les photos publiques de Schulte et al. 2024
+
+375 photos d'adultes détourées par notre modèle (https://doi.org/10.6084/m9.figshare.24998690.v1).
+**Les identités ne sont pas publiées avec les photos** : elles ont été établies à l'œil par
+Claude parmi les paires proposées par toutes les méthodes (27 animaux, 65 photos, 51 paires),
+et ne sont pas validées par un humain. L'article annonce 66 recaptures, 38 sont retrouvées
+ici : les taux ci-dessous sont donc optimistes pour toutes les méthodes.
+
+| Méthode | Bon animal au 1er rang (65 photos) | Recherches vraies au-dessus de tous les faux (102) |
+|---|---|---|
+| Actuel, nombre d'inliers | 35 | 3 |
+| Actuel, points distincts seulement | 48 | 28 |
+| Actuel, corps redressé | 46 | 8 |
+| LNBNN, corps redressé, K=4 (défaut IBEIS) | 59 | 60 |
+| LNBNN, corps redressé, K=12 | 62 | 64 |
+
+K=12 a été essayé sur ces mêmes photos : son avantage sur K=4 reste à confirmer.
+
+**Défaut trouvé dans le vérificateur v5, corrigé en v6** (les lignes « Actuel » de cette section
+sont mesurées avant v6 ; avec v6, le corps redressé place le bon animal en tête 57 fois sur 65). `is_same` relie 249 paires jugées
+différentes, et 77 photos sur 375 ont au moins une fausse correspondance. Dans 207 cas,
+les inliers tombent sur 4 points distincts seulement : l'homographie écrase
+l'image sur quelques points, et chaque doublon est compté. Reproduit avec OpenCV 4.9.0 et
+la compression JPEG de Pan (282 paires, 74 photos sur 370).
+Exiger 12 points *distincts* supprime ces 249 erreurs ; les recherches vraies acceptées
+passent de 35 à 28 sur 102.
+
+---
+
 ## Statut actuel
 
 - **Algorithme**: v6 (SIFT + RANSAC, medium 0.06 + plancher de 12 inliers distincts)
