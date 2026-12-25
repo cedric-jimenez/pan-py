@@ -100,6 +100,21 @@ def test_inlier_floor_vetoes_same():
 
 
 # --- SIFT matching -----------------------------------------------------------
+def test_collapsed_homography_does_not_count_duplicates():
+    """Many query points squashed onto 4 candidate points are 4 inliers, not 30."""
+    rng = np.random.default_rng(0)
+    corners = np.array([[20, 20], [200, 30], [190, 210], [30, 180]], dtype=np.float32)
+    des_b = rng.integers(0, 120, (4, 128)).astype(np.float32)
+    pts_a = np.concatenate([corners + rng.uniform(-3, 3, (4, 2)) for _ in range(8)])
+    pts_a = np.round(pts_a * 1.1).astype(np.float32)
+    des_a = np.tile(des_b, (8, 1))
+    v = _verifier()
+    _, matches, inliers = v._match_score((pts_a, des_a), (corners, des_b))
+    assert matches == 32  # every query point passes the ratio test
+    assert inliers == 4
+    assert v._classify(1.0, inliers)[0] is False
+
+
 def test_identical_pattern_scores_same():
     v = _verifier()
     img = _spot_image(_SPOTS)
