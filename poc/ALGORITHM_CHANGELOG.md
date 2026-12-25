@@ -300,6 +300,37 @@ plus large).
 
 ---
 
+## POC - Approche IBEIS / HotSpotter (2026-12-25, non intégré)
+
+**Script** : `poc/ibeis_hotspotter.py`. Idée testée : LNBNN (chaque point vote contre
+tout le catalogue, les motifs banals pèsent peu) + vérification spatiale tolérante
+(10 % de la diagonale au lieu d'environ 2 %).
+
+**Données** : 2 animaux revus (3 et 2 photos, 4 paires testées dans les deux sens, soit
+8 recherches) face aux 16 animaux de `docs/images`, 4 tirages de catalogue.
+
+| Méthode | Bon animal au 1er rang | Au-dessus de tous les faux |
+|---|---|---|
+| Actuel, nombre d'inliers | 7/8 | 3 à 4/8 |
+| Actuel, corps redressé | 8/8 | 6 à 8/8 |
+| LNBNN + géométrie, photo | 8/8 | 6 à 8/8 |
+| **LNBNN + géométrie, corps redressé** | **8/8** | **8/8** (vrai min 3,70, faux max 2,95) |
+| Détecteur d'IBEIS (Hessian-Affine), corps redressé, 3 tirages | 6 à 7/8 | 6/8 |
+| Détecteur d'IBEIS, photo, 3 tirages | 2 à 3/8 | 1 à 2/8 |
+
+« Au-dessus de tous les faux » utilise un seuil lu sur les mêmes données : c'est
+optimiste. Ablations (photo) : l'algorithme actuel en 700 px fait moins bien, LNBNN
+sans géométrie aussi ; c'est la combinaison qui aide.
+
+**Limites** : 2 animaux et 21 photos ne permettent ni de fixer un seuil, ni de conclure.
+Le score LNBNN dépend du catalogue, donc un seuil fixe serait à recalibrer quand il
+grandit. Recherche exacte : environ 3,7 s pour 1 200 photos sur un cœur.
+
+**Suite** : mesurer sur les 377 photos d'adultes de Schulte et al. 2024
+(https://doi.org/10.6084/m9.figshare.24998690.v1) avant toute intégration.
+
+---
+
 ## Statut actuel
 
 - **Algorithme en production**: v5 (SIFT + RANSAC, medium 0.06 + plancher d'inliers ≥ 12)
