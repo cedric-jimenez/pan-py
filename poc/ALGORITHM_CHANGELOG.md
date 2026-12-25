@@ -300,9 +300,38 @@ plus large).
 
 ---
 
+## v6 - Inliers comptés en points distincts
+
+**Date**: 2026-12-25
+
+**Contexte**: plusieurs points de la requête peuvent correspondre au même point du
+candidat. RANSAC trouve alors une homographie qui écrase l'image sur quelques points,
+et chaque doublon comptait comme un inlier : des individus différents atteignaient
+25 inliers sur 4 points réels, donc passaient le plancher de 12.
+
+**Changement** (`verifier.py`): `inliers` compte les emplacements distincts (au pixel
+près), côté requête et côté candidat, et garde le plus petit des deux. Le ratio et
+`strip_inliers` suivent la même règle. Seuils et contrat d'API inchangés.
+
+**Mesures** (OpenCV 4.9.0, chaîne de Pan, avant → après) :
+
+| | avant | après |
+|---|---|---|
+| Schulte 2024, 370 photos : recherches acceptées à tort | 282 | 1 |
+| Schulte 2024 : vraies recherches acceptées (sur 102) | 30 | 26 |
+| Schulte 2024 : bon animal en tête, score (sur 65) | 27 | 39 |
+| Schulte 2024 : bon animal en tête, corps redressé (sur 65) | 48 | 57 |
+| docs/images : copies d'une même photo reconnues (sur 82) | 80 | 77 |
+| 2 individus revus confirmés : recherches acceptées (sur 8) | 4 | 4 |
+
+Les identités Schulte 2024 ont été établies à l'œil par Claude et ne sont pas validées.
+Une marge étroite demeure : une paire confirmée est acceptée à 12 points, juste au seuil.
+
+---
+
 ## Statut actuel
 
-- **Algorithme en production**: v5 (SIFT + RANSAC, medium 0.06 + plancher d'inliers ≥ 12)
+- **Algorithme**: v6 (SIFT + RANSAC, medium 0.06 + plancher de 12 inliers distincts)
 - **Performance jeu propre (14 individus)**: top-1 ~97 %, AUC 0.914, 0 faux positif @ inliers ≥ 12
 - **Performance terrain (corpus, 5 individus)**: identification e2e 77 %, 0 faux positif
 - **Benchmark des alternatives**: `./venv/bin/python poc/benchmark_methods.py`
