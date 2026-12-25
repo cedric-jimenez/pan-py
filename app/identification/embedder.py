@@ -320,6 +320,6 @@ class SalamanderEmbedder:
         # L2 normalize
         embeddings_np: np.ndarray = embeddings.numpy()
         norms = np.linalg.norm(embeddings_np, axis=1, keepdims=True)
-        embeddings_np = embeddings_np / np.clip(norms, 1e-6, None)
+        normalized: np.ndarray = embeddings_np / np.clip(norms, 1e-6, None)
 
-        return embeddings_np
+        return normalized
