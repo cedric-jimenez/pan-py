@@ -5,7 +5,9 @@ import warnings
 import pytest
 from fastapi.testclient import TestClient
 
+from app.identification import FeatureStore
 from app.main import app
+from tests.test_identification import _SAL_OTHER, _SAL_SPOTS, _png_bytes, _salamander
 
 # Suppress httpx deprecation warning about 'app' shortcut
 warnings.filterwarnings("ignore", category=DeprecationWarning, module="httpx")
@@ -74,3 +76,33 @@ def test_verify_urls_requires_candidates():
         "/verify-urls", json={"query_url": "https://pub-x.r2.dev/q.jpg", "candidate_urls": []}
     )
     assert response.status_code == 422
+
+
+def test_verify_urls_returns_a_spot_score_per_candidate(monkeypatch):
+    """Scores follow candidate_index (results are sorted), and never set is_same."""
+    images = {
+        "q": _salamander(_SAL_SPOTS, bend=0.0),
+        "other": _salamander(_SAL_OTHER, bend=0.9),
+        "same": _salamander(_SAL_SPOTS, bend=0.9),
+    }
+
+    def fake_download(_store, url):
+        if "missing" in url:
+            raise OSError("404")
+        return _png_bytes(images[url.rsplit("/", 1)[1]])
+
+    monkeypatch.setattr(FeatureStore, "_download", fake_download)
+    with TestClient(app) as c:
+        response = c.post(
+            "/verify-urls",
+            json={
+                "query_url": "https://pub-x.r2.dev/q",
+                "candidate_urls": [
+                    f"https://pub-x.r2.dev/{n}" for n in ("other", "missing", "same")
+                ],
+            },
+        )
+    assert response.status_code == 200
+    scores = {r["candidate_index"]: r["spot_score"] for r in response.json()["results"]}
+    assert scores[1] == 0.0
+    assert scores[2] > scores[0] > 0.0

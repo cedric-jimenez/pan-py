@@ -83,6 +83,14 @@ class VerificationResult(BaseModel):
             "for 'candidates to verify'; does not affect is_same. 0 when not computed."
         ),
     )
+    spot_score: float = Field(
+        0.0,
+        description=(
+            "Overlap of the yellow spot patterns of the straightened salamanders (about 0-1). "
+            "Best ranking signal for 'candidates to verify'; does not affect is_same. "
+            "0 when not computed."
+        ),
+    )
 
 
 class VerificationResponse(BaseModel):

@@ -8,6 +8,7 @@ import io
 
 import cv2
 import numpy as np
+import pytest
 from PIL import Image, ImageDraw
 
 from app.identification.feature_store import (
@@ -20,7 +21,8 @@ from app.identification.feature_store import (
     encode_shard,
     shard_of,
 )
-from app.identification.straighten import straighten, strip_features
+from app.identification.spots import EMPTY_SPOTS, spot_map, spot_scores
+from app.identification.straighten import analyse_strip, straighten, strip_features
 from app.identification.verifier import (
     DEFAULT_HIGH_THRESHOLD,
     DEFAULT_LOW_THRESHOLD,
@@ -282,12 +284,16 @@ def test_shard_encoding_roundtrip():
         "https://a.r2.dev/1.png": PhotoFeatures(one, two),
         "https://a.r2.dev/blank.png": EMPTY_PHOTO,
         "https://a.r2.dev/2.png": PhotoFeatures(two, EMPTY_FEATURES),
+        "https://a.r2.dev/3.png": PhotoFeatures(
+            two, one, np.arange(12, dtype=np.uint8).reshape(4, 3)
+        ),
     }
     decoded = decode_shard(encode_shard(entries))
     assert list(decoded) == list(entries)
     for url, photo in entries.items():
         assert _same_features(decoded[url].base, photo.base)
         assert _same_features(decoded[url].strip, photo.strip)
+        assert np.array_equal(decoded[url].spots, photo.spots)
     assert decode_shard(encode_shard({})) == {}
 
 
@@ -441,6 +447,7 @@ def test_straighten_failure_keeps_base_features(monkeypatch):
     assert photo is not None
     assert len(photo.base[0]) > 0
     assert len(photo.strip[0]) == 0
+    assert photo.spots.size == 0
 
 
 def test_strip_inliers_absent_without_strips():
@@ -448,3 +455,38 @@ def test_strip_inliers_absent_without_strips():
     feats = extract_sift_features(_spot_image(_SPOTS), cv2.SIFT_create())
     result = v.verify_features_against_many(feats, [feats])[0]
     assert "strip_inliers" not in result
+
+
+# --- spot patterns -----------------------------------------------------------
+def _spots(image: Image.Image) -> np.ndarray:
+    return spot_map(*straighten(image))
+
+
+def test_spot_score_ranks_same_individual_across_poses_above_another():
+    query = _spots(_salamander(_SAL_SPOTS, bend=0.0))
+    same_bent = _spots(_salamander(_SAL_SPOTS, bend=0.9))
+    other_bent = _spots(_salamander(_SAL_OTHER, bend=0.9))
+    itself, same, other = spot_scores(query, [query, same_bent, other_bent])
+    assert itself > 0.9  # below 1: bands without spots correlate at 0
+    assert same > other + 0.1
+
+
+def test_spot_score_does_not_depend_on_the_other_candidates():
+    query = _spots(_salamander(_SAL_SPOTS, bend=0.0))
+    other = _spots(_salamander(_SAL_OTHER, bend=0.5))
+    alone = spot_scores(query, [other])
+    assert spot_scores(query, [EMPTY_SPOTS, other, query])[1] == pytest.approx(alone[0], abs=1e-4)
+
+
+def test_spot_score_is_zero_without_a_spot_map():
+    query = _spots(_salamander(_SAL_SPOTS, bend=0.0))
+    assert spot_scores(query, []) == []
+    assert spot_scores(query, [EMPTY_SPOTS]) == [0.0]
+    assert spot_scores(EMPTY_SPOTS, [query]) == [0.0]
+
+
+def test_spot_map_is_empty_without_spots_or_body():
+    blank = Image.new("RGB", (200, 300), (150, 150, 150))
+    assert analyse_strip(blank, cv2.SIFT_create())[1].size == 0
+    strip = np.full((336, 62, 3), 15, dtype=np.uint8)
+    assert spot_map(strip, np.zeros((336, 62), dtype=bool)).size == 0
