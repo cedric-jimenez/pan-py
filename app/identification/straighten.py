@@ -24,6 +24,7 @@ from PIL import Image
 from scipy import ndimage
 from skimage.morphology import skeletonize
 
+from app.identification.spots import EMPTY_SPOTS, spot_map
 from app.identification.verifier import EMPTY_FEATURES, SiftFeatures
 
 logger = logging.getLogger(__name__)
@@ -181,16 +182,25 @@ def straighten(image: Image.Image) -> tuple[np.ndarray, np.ndarray]:
 
 
 def strip_features(image: Image.Image, sift: Any) -> SiftFeatures:
-    """SIFT features of the straightened strip, body interior only (no outline).
+    """SIFT features of the straightened strip, body interior only (no outline)."""
+    return analyse_strip(image, sift)[0]
 
-    Returns EMPTY_FEATURES when the salamander can't be straightened. Never
-    raises: a failure here must not lose the photo's base features.
+
+def analyse_strip(image: Image.Image, sift: Any) -> tuple[SiftFeatures, np.ndarray]:
+    """(SIFT features, spot map) of the straightened strip.
+
+    Both are empty when the salamander can't be straightened. Never raises: a
+    failure here must not lose the photo's base features.
     """
     try:
         strip, strip_mask = straighten(image)
+        return _strip_sift(strip, strip_mask, sift), spot_map(strip, strip_mask)
     except Exception as e:  # odd silhouettes, cv2 errors…: no strip, keep going
         logger.info(f"straighten: no strip ({type(e).__name__}: {e})")
-        return EMPTY_FEATURES
+        return EMPTY_FEATURES, EMPTY_SPOTS
+
+
+def _strip_sift(strip: np.ndarray, strip_mask: np.ndarray, sift: Any) -> SiftFeatures:
     keypoints, descriptors = sift.detectAndCompute(cv2.cvtColor(strip, cv2.COLOR_RGB2GRAY), None)
     if not keypoints or descriptors is None:
         return EMPTY_FEATURES

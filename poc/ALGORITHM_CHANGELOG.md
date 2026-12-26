@@ -329,6 +329,37 @@ Une marge étroite demeure : une paire confirmée est acceptée à 12 points, ju
 
 ---
 
+## v7 - Classement des candidats par le motif des taches
+
+**Date**: 2026-12-26
+
+**Contexte**: SIFT décrit aussi les plis et les reflets de la peau, qui changent à chaque
+photo. Sur de vraies recaptures datées, `strip_inliers` laisse donc souvent le bon animal
+loin dans la liste des candidats à vérifier.
+
+**Changement** (`spots.py`): on isole les taches jaunes sur le corps redressé, puis on
+superpose les deux motifs (corrélation par tranches, petits décalages, 7 longueurs de
+corps). `/verify-urls` renvoie ce score dans `spot_score`. `is_same` ne change pas. Le
+préfixe du cache passe en v3 : chaque photo est réanalysée une fois, à la première recherche.
+
+**Mesures** (`poc/eval_recaptures.py`, AnimalCLEF : 779 photos de dos, 302 recherches,
+99 animaux, candidats d'une autre date, images à 400 px comme dans Pan) :
+
+| Rang du bon animal | 1er | 5 premiers | 10 premiers |
+|---|---|---|---|
+| `strip_inliers` | 177 | 202 | 209 |
+| `spot_score` | **237** | **256** | **258** |
+
+SuperPoint + LightGlue (99 recherches, mêmes taches isolées) : 75 au premier rang, contre
+73 pour la superposition, en 25 à 30 ms par comparaison au lieu de 1 à 2 ms. La licence de
+SuperPoint interdit l'usage commercial.
+
+**Limites**: le score n'est pas un seuil de décision. Le meilleur *faux* candidat dépasse
+0,54 dans 95 % des recherches et atteint 0,78, alors que la médiane des vrais est 0,69 :
+un humain doit confirmer. Une seule population (tchèque) mesurée avec cette chaîne.
+
+---
+
 ## POC - Approche IBEIS / HotSpotter (2026-12-25, non intégré)
 
 **Script** : `poc/ibeis_hotspotter.py`. Idée testée : LNBNN (chaque point vote contre

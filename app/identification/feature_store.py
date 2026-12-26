@@ -28,7 +28,8 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from app.identification.straighten import PX_PER_UNIT, strip_features
+from app.identification.spots import EMPTY_SPOTS
+from app.identification.straighten import PX_PER_UNIT, analyse_strip
 from app.identification.verifier import (
     _IMAGE_SIZE,
     EMPTY_FEATURES,
@@ -44,6 +45,7 @@ class PhotoFeatures(NamedTuple):
 
     base: SiftFeatures  # prod SIFT on the resize-padded image (drives is_same)
     strip: SiftFeatures  # SIFT on the straightened strip (ranks candidates to verify)
+    spots: np.ndarray = EMPTY_SPOTS  # yellow spot map of the strip (ranks them better)
 
 
 EMPTY_PHOTO = PhotoFeatures(EMPTY_FEATURES, EMPTY_FEATURES)
@@ -64,7 +66,7 @@ _USER_AGENT = "pan-py/feature-store"
 # Persisted shards. Bump the version whenever extraction changes (SIFT params,
 # resize geometry…) so stale features are never reused.
 N_SHARDS = 64
-_SHARD_PREFIX = f"sift-features/v2-{_IMAGE_SIZE}px-strip{PX_PER_UNIT}/"
+_SHARD_PREFIX = f"sift-features/v3-{_IMAGE_SIZE}px-strip{PX_PER_UNIT}/"
 # How long a search waits for the start-up load from the bucket.
 _LOAD_WAIT_S = 30
 
@@ -104,11 +106,24 @@ def _unpack(counts: np.ndarray, pts: np.ndarray, des: np.ndarray) -> list[SiftFe
     return out
 
 
+def _pack_spots(maps: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
+    shapes = np.array([m.shape for m in maps], dtype=np.int32).reshape(-1, 2)
+    return shapes, np.concatenate([m.ravel() for m in maps] or [EMPTY_SPOTS.ravel()])
+
+
+def _unpack_spots(shapes: np.ndarray, data: np.ndarray) -> list[np.ndarray]:
+    ends = np.cumsum(shapes.prod(axis=1))
+    parts = np.split(data, ends[:-1]) if len(shapes) else []
+    # copy: a view would keep the whole shard's buffer alive
+    return [p.reshape(shape).copy() for p, shape in zip(parts, shapes, strict=True)]
+
+
 def encode_shard(entries: dict[str, PhotoFeatures]) -> bytes:
     """Pack {url: PhotoFeatures} into one compressed .npz (no pickle)."""
     urls = list(entries)
     counts, pts, des = _pack([entries[u].base for u in urls])
     s_counts, s_pts, s_des = _pack([entries[u].strip for u in urls])
+    spot_shapes, spot_data = _pack_spots([entries[u].spots for u in urls])
     buf = io.BytesIO()
     np.savez_compressed(
         buf,
@@ -119,6 +134,8 @@ def encode_shard(entries: dict[str, PhotoFeatures]) -> bytes:
         strip_counts=s_counts,
         strip_pts=s_pts,
         strip_des=s_des,
+        spot_shapes=spot_shapes,
+        spot_data=spot_data,
     )
     return buf.getvalue()
 
@@ -130,7 +147,11 @@ def decode_shard(data: bytes) -> dict[str, PhotoFeatures]:
         urls = raw_urls.split("\n") if raw_urls else []
         base = _unpack(npz["counts"], npz["pts"], npz["des"])
         strip = _unpack(npz["strip_counts"], npz["strip_pts"], npz["strip_des"])
-    return {url: PhotoFeatures(b, s) for url, b, s in zip(urls, base, strip, strict=True)}
+        spots = _unpack_spots(npz["spot_shapes"], npz["spot_data"])
+    return {
+        url: PhotoFeatures(b, st, sp)
+        for url, b, st, sp in zip(urls, base, strip, spots, strict=True)
+    }
 
 
 class BucketPersistence:
@@ -195,8 +216,8 @@ class BucketPersistence:
 class FeatureStore:
     """Thread-safe cache of SIFT features keyed by image URL.
 
-    Holds every analysed photo in memory (~40 KB each with the straightened
-    strip: ~400 MB for 10k photos), without eviction so the persisted shards
+    Holds every analysed photo in memory (~45 KB each with the straightened
+    strip and spot map: ~450 MB for 10k photos), without eviction so the persisted shards
     always stay complete.
     """
 
@@ -277,9 +298,10 @@ class FeatureStore:
             image.load()
             sift = self._sift()
             base = _to_compact(extract_sift_features(image, sift))
-            # strip_features never raises: a straightening failure only empties
-            # the strip, the base features (is_same) are kept.
-            return PhotoFeatures(base, _to_compact(strip_features(image, sift)))
+            # analyse_strip never raises: a straightening failure only empties
+            # the strip and spots, the base features (is_same) are kept.
+            strip, spots = analyse_strip(image, sift)
+            return PhotoFeatures(base, _to_compact(strip), spots)
         except Exception as e:  # network error, 403/404, corrupt image…
             logger.warning(f"feature_store: could not load {url}: {e}")
             return None

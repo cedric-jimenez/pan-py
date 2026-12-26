@@ -18,6 +18,7 @@ from app import __version__
 from app.detection import SalamanderDetector, SalamanderSegmenter
 from app.identification import FeatureStore, SalamanderEmbedder, SalamanderVerifier
 from app.identification.feature_store import EMPTY_PHOTO, BucketPersistence
+from app.identification.spots import spot_scores
 from app.models import (
     BoundingBox,
     CompareEmbeddingsRequest,
@@ -655,6 +656,7 @@ async def verify_images(
                 matches=r["matches"],
                 inliers=r["inliers"],
                 strip_inliers=r.get("strip_inliers", 0),
+                spot_score=0.0,  # only /verify-urls caches spot maps
             )
             for r in results
         ]
@@ -721,6 +723,7 @@ def verify_urls(body: VerifyUrlsRequest):
             query_strip=query.strip,
             candidate_strips=[c.strip for c in candidates],
         )
+        spots = spot_scores(query.spots, [c.spots for c in candidates])
         match_time = time.time() - match_start
 
         logger.info(
@@ -734,7 +737,9 @@ def verify_urls(body: VerifyUrlsRequest):
                 f"Verified against {len(candidate_features)} candidates"
                 + (f" ({failed} could not be loaded)" if failed else "")
             ),
-            results=[VerificationResult(**r) for r in results],
+            results=[
+                VerificationResult(**r, spot_score=spots[r["candidate_index"]]) for r in results
+            ],
         )
 
     except HTTPException:
